@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 type Task = {
   id: string;
@@ -10,56 +10,56 @@ type Task = {
 };
 
 export default function TodayDashboard() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  async function fetchTasks() {
-    setLoading(true);
-    setError(null);
+  async function fetchTasks(): Promise<Task[]> {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
-    try {
-      // TODO:
-      // - Query tasks that are due today and not completed
-      // - Use supabase.from("tasks").select(...)
-      // - You can do date filtering in SQL or client-side
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
 
-      // Example:
-      // const { data, error } = await supabase
-      //   .from("tasks")
-      //   .select("*")
-      //   .eq("status", "open");
+    const { data, error } = await supabase
+      .from("tasks")
+      .select("*")
+      .eq("status", "open")
+      .gte("due_at", today.toISOString())
+      .lt("due_at", tomorrow.toISOString());
 
-      setTasks([]);
-    } catch (err: any) {
-      console.error(err);
-      setError("Failed to load tasks");
-    } finally {
-      setLoading(false);
-    }
+    if (error) throw error;
+    return data ?? [];
   }
 
-  async function markComplete(id: string) {
-    try {
-      // TODO:
-      // - Update task.status to 'completed'
-      // - Re-fetch tasks or update state optimistically
-    } catch (err: any) {
-      console.error(err);
-      alert("Failed to update task");
-    }
-  }
+  const {
+    data: tasks = [],
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["todayTasks"],
+    queryFn: fetchTasks,
+  });
 
-  useEffect(() => {
-    fetchTasks();
-  }, []);
+  const markComplete = useMutation({
+    mutationFn: async (taskId: string) => {
+      const { error } = await supabase
+        .from("tasks")
+        .update({ status: "completed" })
+        .eq("id", taskId);
 
-  if (loading) return <div>Loading tasks...</div>;
-  if (error) return <div style={{ color: "red" }}>{error}</div>;
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries(["todayTasks"]);
+    },
+  });
+
+  if (isLoading) return <div>Loading tasks...</div>;
+  if (isError) return <div style={{ color: "red" }}>Failed to load tasks</div>;
 
   return (
     <main style={{ padding: "1.5rem" }}>
       <h1>Today&apos;s Tasks</h1>
+
       {tasks.length === 0 && <p>No tasks due today 🎉</p>}
 
       {tasks.length > 0 && (
@@ -82,8 +82,13 @@ export default function TodayDashboard() {
                 <td>{t.status}</td>
                 <td>
                   {t.status !== "completed" && (
-                    <button onClick={() => markComplete(t.id)}>
-                      Mark Complete
+                    <button
+                      onClick={() => markComplete.mutate(t.id)}
+                      disabled={markComplete.isLoading}
+                    >
+                      {markComplete.isLoading
+                        ? "Updating..."
+                        : "Mark Complete"}
                     </button>
                   )}
                 </td>

@@ -32,11 +32,64 @@ serve(async (req: Request) => {
     const { application_id, task_type, due_at } = body;
 
     // TODO: validate application_id, task_type, due_at
+    if(!application_id || !task_type || !due_at){
+      return new Response(
+        JSON.stringify({ error: "Missing required fields." }),
+        {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
     // - check task_type in VALID_TYPES
+    if(!VALID_TYPES.includes(task_type)) {
+      return new Response(
+        JSON.stringify({ error: `Invalid task_type. Must be one of: ${VALID_TYPES.join(", ")}` }),
+        {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
     // - parse due_at and ensure it's in the future
+    const parsedDueAt = new Date(due_at);
+
+    if (isNaN(parsedDueAt.getTime())) {
+      return new Response(JSON.stringify({ error: "Invalid due_at datetime." }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const now = new Date();
+    if (parsedDueAt <= now) {
+      return new Response(
+        JSON.stringify({ error: "due_at must be a future datetime." }),
+        {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
 
     // TODO: insert into tasks table using supabase client
+    const { data, error } = await supabase
+      .from("tasks")
+      .insert({
+        application_id,
+        task_type,
+        due_at: parsedDueAt.toISOString(),
+      })
+      .select()
+      .single();
 
+    if (error) {
+      console.error("Supabase insert error:", error);
+      return new Response(JSON.stringify({ error: "Failed to create task." }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     // Example:
     // const { data, error } = await supabase
     //   .from("tasks")
@@ -53,8 +106,8 @@ serve(async (req: Request) => {
     // });
 
     return new Response(
-      JSON.stringify({ error: "Not implemented. Please complete this function." }),
-      { status: 501, headers: { "Content-Type": "application/json" } },
+      JSON.stringify({ success: true, task_id: data.id }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
     );
   } catch (err) {
     console.error(err);
